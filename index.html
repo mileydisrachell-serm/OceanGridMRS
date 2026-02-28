@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OceanGrid | Monitorización Portuaria en Tiempo Real</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        ocean: {
+                            900: '#050505', // Negro puro/profundo
+                            800: '#111111', // Gris ultra oscuro
+                            700: '#1A1A1A', // Gris oscuro
+                            600: '#2A2A2A', // Gris medio
+                            500: '#3A3A3A', // Gris claro
+                        },
+                        grid: {
+                            400: '#00E5FF', // Cyan Neón
+                            500: '#00B8D4',
+                        }
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        html { scroll-behavior: smooth; }
+        .hero-pattern {
+            background-color: #050505;
+            background-image: radial-gradient(#1A1A1A 1px, transparent 1px);
+            background-size: 30px 30px;
+        }
+        .blinking-dot {
+            width: 10px;
+            height: 10px;
+            background-color: #00E5FF;
+            border-radius: 50%;
+            display: inline-block;
+            animation: blink 1.5s infinite;
+        }
+        @keyframes blink {
+            0% { opacity: 1; box-shadow: 0 0 10px #00E5FF; }
+            50% { opacity: 0.4; box-shadow: none; }
+            100% { opacity: 1; box-shadow: 0 0 10px #00E5FF; }
+        }
+
+        /* Efecto Sonar de Fondo */
+        .sonar-wrapper {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .sonar-ring {
+            position: absolute;
+            border-radius: 50%;
+            border: 1px solid rgba(0, 229, 255, 0.15);
+            box-shadow: inset 0 0 40px rgba(0, 229, 255, 0.05);
+            opacity: 0;
+            animation: sonar-ping 8s linear infinite;
+        }
+        .sonar-ring:nth-child(1) { animation-delay: 0s; }
+        .sonar-ring:nth-child(2) { animation-delay: 2.6s; }
+        .sonar-ring:nth-child(3) { animation-delay: 5.3s; }
+
+        @keyframes sonar-ping {
+            0% { width: 0; height: 0; opacity: 1; border-width: 2px; }
+            100% { width: 150vw; height: 150vw; opacity: 0; border-width: 1px; }
+        }
+
+        /* Ondas de Agua Interactivas (Ripples) */
+        .water-ripple {
+            position: fixed;
+            border-radius: 50%;
+            border: 2px solid rgba(0, 229, 255, 0.5);
+            box-shadow: 0 0 15px rgba(0, 229, 255, 0.3), inset 0 0 10px rgba(0, 229, 255, 0.2);
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 99999;
+            animation: ripple-effect 1.2s cubic-bezier(0.1, 0.8, 0.3, 1) forwards;
+        }
+
+        @keyframes ripple-effect {
+            0% { width: 0px; height: 0px; opacity: 0.8; }
+            100% { width: 180px; height: 180px; opacity: 0; }
+        }
+
+        /* Objetivos del Sonar (Targets) revelados por la onda */
+        .sonar-target {
+            position: fixed;
+            width: 6px;
+            height: 6px;
+            background-color: #00E5FF;
+            border-radius: 50%;
+            box-shadow: 0 0 8px #00E5FF, 0 0 15px #00E5FF;
+            transform: translate(-50%, -50%) scale(0);
+            pointer-events: none;
+            z-index: 99998;
+            opacity: 0;
+        }
+
+        .sonar-target::after {
+            content: '';
+            position: absolute;
+            top: -3px;
+            left: -3px;
+            right: -3px;
+            bottom: -3px;
+            border: 1px solid rgba(0, 229, 255, 0.8);
+            border-radius: 50%;
+        }
+
+        @keyframes target-reveal {
+            0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+            10% { opacity: 1; transform: translate(-50%, -50%) scale(1.5); }
+            100% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+        }
+
+        /* Custom scrollbar para estilo dark */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #111111;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #2A2A2A;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #3A3A3A;
+        }
+    </style>
+</head>
+<body class="font-sans text-gray-300 antialiased bg-ocean-900">
+
+    <!-- Navbar -->
+    <nav class="fixed w-full z-50 transition-all duration-300 bg-ocean-900/90 backdrop-blur-md border-b border-ocean-800" id="navbar">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-20">
+                <!-- Logo -->
+                <div class="flex-shrink-0 flex items-center cursor-pointer" onclick="window.scrollTo(0,0)">
+                    <span class="font-bold text-2xl tracking-wider text-white">Ocean<span class="text-grid-400">Grid</span></span>
+                    <!-- Mini Sonar Logo -->
+                    <div class="relative w-8 h-8 ml-3 rounded-full border border-grid-400/50 flex items-center justify-center bg-ocean-900 shadow-[0_0_10px_rgba(0,229,255,0.3)] overflow-hidden">
+                        <!-- Anillo interno -->
+                        <div class="absolute w-4 h-4 border border-grid-400/30 rounded-full"></div>
+                        <!-- Barrido de radar animado -->
+                        <div class="absolute inset-0 animate-spin" style="background: conic-gradient(from 0deg, transparent 75%, rgba(0, 229, 255, 0.6) 100%); animation-duration: 3s;"></div>
+                        <!-- Punto central -->
+                        <div class="absolute w-1 h-1 bg-grid-400 rounded-full shadow-[0_0_4px_#00E5FF]"></div>
+                        <!-- Objetivos en forma de buque -->
+                        <i class="fa-solid fa-ship text-[8px] text-white absolute top-1.5 right-1.5 drop-shadow-[0_0_3px_rgba(255,255,255,0.8)] z-10"></i>
+                        <i class="fa-solid fa-ship text-[6px] text-grid-400 absolute bottom-1.5 left-1.5 drop-shadow-[0_0_2px_rgba(0,229,255,0.8)] opacity-80 z-10"></i>
+                    </div>
+                </div>
+                
+                <!-- Desktop Menu -->
+                <div class="hidden md:flex space-x-8 items-center">
+                    <a href="#inicio" class="text-gray-300 hover:text-white transition">Inicio</a>
+                    <a href="#soluciones" class="text-gray-300 hover:text-white transition">Soluciones</a>
+                    <a href="#tecnologia" class="text-gray-300 hover:text-white transition">Tecnología</a>
+                    <a href="#prediccion" class="text-gray-300 hover:text-white transition">Predicción</a>
+                    <a href="#tracking" class="text-grid-400 hover:text-white transition font-semibold flex items-center"><span class="blinking-dot mr-2 w-2 h-2"></span>Live Tracking</a>
+                    <a href="#dashboard" class="text-gray-300 hover:text-white transition">Plataforma</a>
+                    <a href="#contacto" class="bg-grid-500 hover:bg-grid-400 text-ocean-900 font-bold px-5 py-2 rounded-full transition duration-300 shadow-[0_0_15px_rgba(0,229,255,0.4)]">Contactar</a>
+                </div>
+
+                <!-- Mobile Menu Button -->
+                <div class="md:hidden flex items-center">
+                    <button id="mobile-menu-btn" class="text-gray-300 hover:text-white focus:outline-none">
+                        <i class="fa-solid fa-bars text-2xl"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mobile Menu -->
+        <div id="mobile-menu" class="hidden md:hidden bg-ocean-800 border-b border-ocean-700">
+            <div class="px-2 pt-2 pb-3 space-y-1 sm:px-3">
+                <a href="#inicio" class="block px-3 py-2 text-base font-medium text-white hover:bg-ocean-700 rounded-md">Inicio</a>
+                <a href="#soluciones" class="block px-3 py-2 text-base font-medium text-white hover:bg-ocean-700 rounded-md">Soluciones</a>
+                <a href="#tecnologia" class="block px-3 py-2 text-base font-medium text-white hover:bg-ocean-700 rounded-md">Tecnología</a>
+                <a href="#prediccion" class="block px-3 py-2 text-base font-medium text-white hover:bg-ocean-700 rounded-md">Predicción</a>
+                <a href="#tracking" class="block px-3 py-2 text-base font-medium text-grid-400 hover:bg-ocean-700 rounded-md flex items-center"><span class="blinking-dot mr-2 w-2 h-2"></span>Live Tracking</a>
+                <a href="#contacto" class="block px-3 py-2 text-base font-medium text-grid-400 hover:bg-ocean-700 rounded-md">Contactar</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section id="inicio" class="relative pt-32 pb-20 lg:pt-48 lg:pb-32 overflow-hidden hero-pattern">
+        
+        <!-- Animación de Sonar de Fondo -->
+        <div class="sonar-wrapper">
+            <div class="sonar-ring"></div>
+            <div class="sonar-ring"></div>
+            <div class="sonar-ring"></div>
+        </div>
+
+        <div class="absolute inset-0 bg-ocean-900/60 z-0"></div> <!-- Overlay para oscurecer -->
+        <div class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row items-center z-10">
+            <div class="lg:w-1/2 text-center lg:text-left z-10">
+                <div class="inline-flex items-center px-4 py-2 rounded-full bg-ocean-800 border border-ocean-600 text-grid-400 text-sm font-semibold mb-6 shadow-[0_0_15px_rgba(0,229,255,0.1)]">
+                    <span class="blinking-dot mr-2"></span> Sistema Activo y en Línea
+                </div>
+                <h1 class="text-4xl sm:text-5xl lg:text-6xl font-bold text-white leading-tight mb-6">
+                    Sincronización Total de su <span class="text-transparent bg-clip-text bg-gradient-to-r from-grid-400 to-blue-500">Logística Portuaria</span>
+                </h1>
+                <p class="text-lg text-gray-400 mb-8 max-w-2xl mx-auto lg:mx-0">
+                    Monitorización en tiempo real de buques, camiones y carga. Dispositivos IoT avanzados y una plataforma unificada para optimizar cada segundo de sus operaciones portuarias.
+                </p>
+                <div class="flex flex-col sm:flex-row justify-center lg:justify-start space-y-4 sm:space-y-0 sm:space-x-4">
+                    <a href="#soluciones" class="bg-grid-500 hover:bg-grid-400 text-ocean-900 font-bold px-8 py-4 rounded-lg transition duration-300 text-center shadow-[0_0_20px_rgba(0,229,255,0.3)]">
+                        Explorar Soluciones
+                    </a>
+                    <a href="#contacto" class="bg-transparent border border-gray-600 text-white hover:border-white hover:bg-white/5 font-bold px-8 py-4 rounded-lg transition duration-300 text-center">
+                        Solicitar Demo
+                    </a>
+                </div>
+            </div>
+            
+            <!-- Hero Graphic/Mockup -->
+            <div class="lg:w-1/2 mt-12 lg:mt-0 z-10 w-full">
+                <div class="bg-ocean-800/80 border border-ocean-600 rounded-xl p-4 shadow-[0_10px_40px_rgba(0,0,0,0.8)] backdrop-blur-md relative">
+                    <!-- Decoraciones del mockup -->
+                    <div class="flex space-x-2 mb-4">
+                        <div class="w-3 h-3 rounded-full bg-red-500"></div>
+                        <div class="w-3 h-3 rounded-full bg-yellow-500"></div>
+                        <div class="w-3 h-3 rounded-full bg-green-500"></div>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-4 mb-4">
+                        <div class="bg-ocean-900 rounded-lg p-4 border border-ocean-700">
+                            <div class="text-gray-500 text-xs mb-1">TRÁFICO MARÍTIMO</div>
+                            <div class="text-2xl font-bold text-white flex items-center justify-between">
+                                <span id="hero-ships">247</span>
+                                <i class="fa-solid fa-ship text-blue-500"></i>
+                            </div>
+                            <div class="text-green-400 text-xs mt-2"><i class="fa-solid fa-arrow-up"></i> 12% vs ayer</div>
+                        </div>
+                        <div class="bg-ocean-900 rounded-lg p-4 border border-ocean-700">
+                            <div class="text-gray-500 text-xs mb-1">FLOTA TERRESTRE</div>
+                            <div class="text-2xl font-bold text-white flex items-center justify-between">
+                                <span id="hero-trucks">1,892</span>
+                                <i class="fa-solid fa-truck text-grid-400"></i>
+                            </div>
+                            <div class="text-green-400 text-xs mt-2"><i class="fa-solid fa-arrow-up"></i> 5% vs ayer</div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-ocean-900 rounded-lg h-48 border border-ocean-700 relative overflow-hidden flex items-center justify-center">
+                         <div class="absolute inset-0 opacity-20" style="background-image: radial-gradient(#00E5FF 1px, transparent 1px); background-size: 20px 20px;"></div>
+                         <!-- Radar Animation -->
+                         <div class="w-32 h-32 rounded-full border border-ocean-600 absolute animate-pulse-slow"></div>
+                         <div class="w-16 h-16 rounded-full border border-ocean-500 absolute animate-pulse"></div>
+                         <div class="w-2 h-2 rounded-full bg-grid-400 absolute shadow-[0_0_15px_#00E5FF]"></div>
+                         
+                         <!-- Fake Map Points -->
+                         <i class="fa-solid fa-location-dot absolute text-grid-400 text-sm drop-shadow-[0_0_5px_rgba(0,229,255,0.8)]" style="top: 20%; left: 30%;"></i>
+                         <i class="fa-solid fa-location-dot absolute text-blue-500 text-sm drop-shadow-[0_0_5px_rgba(59,130,246,0.8)]" style="top: 60%; left: 70%;"></i>
+                         <i class="fa-solid fa-location-dot absolute text-grid-400 text-sm drop-shadow-[0_0_5px_rgba(0,229,255,0.8)]" style="top: 70%; left: 40%;"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Bottom Wave Divider -->
+        <div class="absolute bottom-0 left-0 w-full overflow-hidden leading-none z-10">
+            <!-- Relleno igual al color de fondo de la siguiente sección (ocean-800 = #111111) -->
+            <svg class="relative block w-full h-[50px] lg:h-[100px]" data-name="Layer 1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 120" preserveAspectRatio="none">
+                <path d="M321.39,56.44c58-10.79,114.16-30.13,172-41.86,82.39-16.72,168.19-17.73,250.45-.39C823.78,31,906.67,72,985.66,92.83c70.05,18.48,146.53,26.09,214.34,3V120H0V95.8C59.71,118.08,130.83,123.15,189.2,107.56,242.3,93.42,284.14,66.82,321.39,56.44Z" fill="#111111"></path>
+            </svg>
+        </div>
+    </section>
+
+    <!-- Soluciones Section -->
+    <section id="soluciones" class="py-20 bg-ocean-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-16">
+                <h2 class="text-3xl md:text-4xl font-bold text-white mb-4">Soluciones Integrales de Monitorización</h2>
+                <div class="w-24 h-1 bg-grid-500 mx-auto rounded-full mb-6 shadow-[0_0_10px_rgba(0,229,255,0.5)]"></div>
+                <p class="text-gray-400 max-w-2xl mx-auto">Hardware resistente y software predictivo. Conectamos cada eslabón de la cadena de suministro marítimo-terrestre.</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <!-- Card 1 -->
+                <div class="bg-ocean-900 rounded-2xl shadow-xl border border-ocean-700 p-8 hover:-translate-y-2 transition duration-300 hover:shadow-2xl hover:border-ocean-600 group">
+                    <div class="w-16 h-16 bg-ocean-800 rounded-xl flex items-center justify-center mb-6 group-hover:bg-blue-600 group-hover:text-white transition duration-300 border border-ocean-600">
+                        <i class="fa-solid fa-ship text-2xl text-blue-500 group-hover:text-white"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-white mb-3">Monitorización de Buques</h3>
+                    <p class="text-gray-400 mb-4">
+                        Dispositivos AIS satelitales y telemetría de a bordo. Controle la posición, velocidad, consumo de combustible y tiempos estimados de arribo (ETA) con precisión milimétrica.
+                    </p>
+                    <ul class="text-sm text-gray-400 space-y-2 mb-6">
+                        <li><i class="fa-solid fa-check text-grid-500 mr-2"></i> Integración AIS/GPS</li>
+                        <li><i class="fa-solid fa-check text-grid-500 mr-2"></i> Sensores de estado de carga</li>
+                        <li><i class="fa-solid fa-check text-grid-500 mr-2"></i> Alertas meteorológicas</li>
+                    </ul>
+                </div>
+
+                <!-- Card 2 -->
+                <div class="bg-ocean-900 rounded-2xl shadow-xl border border-ocean-700 p-8 hover:-translate-y-2 transition duration-300 hover:shadow-2xl hover:border-ocean-600 group">
+                    <div class="w-16 h-16 bg-ocean-800 rounded-xl flex items-center justify-center mb-6 group-hover:bg-grid-500 group-hover:text-ocean-900 transition duration-300 border border-ocean-600">
+                        <i class="fa-solid fa-truck-fast text-2xl text-grid-400 group-hover:text-ocean-900"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-white mb-3">Gestión de Flota Terrestre</h3>
+                    <p class="text-gray-400 mb-4">
+                        Sistemas GPS para camiones y plataformas. Sincronice la llegada de vehículos terrestres con la descarga de contenedores para eliminar cuellos de botella.
+                    </p>
+                    <ul class="text-sm text-gray-400 space-y-2 mb-6">
+                        <li><i class="fa-solid fa-check text-grid-500 mr-2"></i> Rastreo GPS en tiempo real</li>
+                        <li><i class="fa-solid fa-check text-grid-500 mr-2"></i> Control de tiempos en puerta</li>
+                        <li><i class="fa-solid fa-check text-grid-500 mr-2"></i> Telemetría de contenedores (frío)</li>
+                    </ul>
+                </div>
+
+                <!-- Card 3 -->
+                <div class="bg-ocean-900 rounded-2xl shadow-xl border border-ocean-700 p-8 hover:-translate-y-2 transition duration-300 hover:shadow-2xl hover:border-ocean-600 group">
+                    <div class="w-16 h-16 bg-ocean-800 rounded-xl flex items-center justify-center mb-6 group-hover:bg-indigo-600 group-hover:text-white transition duration-300 border border-ocean-600">
+                        <i class="fa-solid fa-network-wired text-2xl text-indigo-500 group-hover:text-white"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-white mb-3">Terminales Portuarias</h3>
+                    <p class="text-gray-400 mb-4">
+                        Centro de comando visual unificado. Asigne grúas, monitoree el patio de contenedores y automatice la facturación y los manifiestos electrónicos.
+                    </p>
+                    <ul class="text-sm text-gray-400 space-y-2 mb-6">
+                        <li><i class="fa-solid fa-check text-grid-500 mr-2"></i> Mapeo 3D del patio</li>
+                        <li><i class="fa-solid fa-check text-grid-500 mr-2"></i> Asignación de recursos por IA</li>
+                        <li><i class="fa-solid fa-check text-grid-500 mr-2"></i> Control de accesos (TOS)</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Tecnología / Stats Section -->
+    <section id="tecnologia" class="py-20 bg-ocean-900 text-white relative border-y border-ocean-800">
+        <div class="absolute inset-0 opacity-5" style="background-image: url('data:image/svg+xml,%3Csvg width=\'60\' height=\'60\' viewBox=\'0 0 60 60\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cg fill=\'none\' fill-rule=\'evenodd\'%3E%3Cg fill=\'#ffffff\' fill-opacity=\'1\'%3E%3Cpath d=\'M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z\'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E');"></div>
+        
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+            <div class="flex flex-col lg:flex-row items-center gap-16">
+                <div class="lg:w-1/2">
+                    <h2 class="text-3xl md:text-4xl font-bold mb-6">El Hardware detrás de los Datos</h2>
+                    <p class="text-gray-400 mb-6 text-lg">
+                        No solo proveemos software; desarrollamos e instalamos sensores IoT de grado industrial diseñados para soportar los ambientes marinos más hostiles.
+                    </p>
+                    
+                    <div class="space-y-6">
+                        <div class="flex">
+                            <div class="flex-shrink-0 mt-1">
+                                <div class="w-10 h-10 rounded-full bg-ocean-800 flex items-center justify-center border border-ocean-600 shadow-[0_0_10px_rgba(0,229,255,0.1)]">
+                                    <i class="fa-solid fa-satellite text-grid-400"></i>
+                                </div>
+                            </div>
+                            <div class="ml-4">
+                                <h4 class="text-xl font-semibold text-white">Balizas de Seguimiento Dual</h4>
+                                <p class="text-sm text-gray-500">Transmisión híbrida satelital y celular (4G/5G) para garantizar conectividad global ininterrumpida, incluso en altamar.</p>
+                            </div>
+                        </div>
+                        <div class="flex">
+                            <div class="flex-shrink-0 mt-1">
+                                <div class="w-10 h-10 rounded-full bg-ocean-800 flex items-center justify-center border border-ocean-600 shadow-[0_0_10px_rgba(0,229,255,0.1)]">
+                                    <i class="fa-solid fa-temperature-empty text-grid-400"></i>
+                                </div>
+                            </div>
+                            <div class="ml-4">
+                                <h4 class="text-xl font-semibold text-white">Sensores Ambientales OGC-1</h4>
+                                <p class="text-sm text-gray-500">Monitoreo de temperatura, humedad y vibración, vital para el transporte de mercancías peligrosas o perecederas.</p>
+                            </div>
+                        </div>
+                        <div class="flex">
+                            <div class="flex-shrink-0 mt-1">
+                                <div class="w-10 h-10 rounded-full bg-ocean-800 flex items-center justify-center border border-ocean-600 shadow-[0_0_10px_rgba(0,229,255,0.1)]">
+                                    <i class="fa-solid fa-lock text-grid-400"></i>
+                                </div>
+                            </div>
+                            <div class="ml-4">
+                                <h4 class="text-xl font-semibold text-white">Sellos Electrónicos Anti-Sabotaje</h4>
+                                <p class="text-sm text-gray-500">Alertas instantáneas ante aperturas no autorizadas de contenedores o desvíos de ruta preestablecida.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Stats Grid -->
+                <div class="lg:w-1/2 w-full grid grid-cols-2 gap-4">
+                    <div class="bg-ocean-800/80 border border-ocean-700 rounded-xl p-6 text-center shadow-lg hover:border-grid-500 transition-colors">
+                        <i class="fa-solid fa-globe text-3xl text-grid-400 mb-3 drop-shadow-[0_0_8px_rgba(0,229,255,0.5)]"></i>
+                        <div class="text-4xl font-bold text-white mb-1" id="stat-ports">120+</div>
+                        <div class="text-sm text-gray-500">Puertos Conectados</div>
+                    </div>
+                    <div class="bg-ocean-800/80 border border-ocean-700 rounded-xl p-6 text-center shadow-lg hover:border-grid-500 transition-colors">
+                        <i class="fa-solid fa-box text-3xl text-grid-400 mb-3 drop-shadow-[0_0_8px_rgba(0,229,255,0.5)]"></i>
+                        <div class="text-4xl font-bold text-white mb-1" id="stat-teus">5M+</div>
+                        <div class="text-sm text-gray-500">TEUs Monitorizados Anuales</div>
+                    </div>
+                    <div class="bg-ocean-800/80 border border-ocean-700 rounded-xl p-6 text-center shadow-lg hover:border-grid-500 transition-colors">
+                        <i class="fa-solid fa-clock text-3xl text-grid-400 mb-3 drop-shadow-[0_0_8px_rgba(0,229,255,0.5)]"></i>
+                        <div class="text-4xl font-bold text-white mb-1">99.9%</div>
+                        <div class="text-sm text-gray-500">Uptime del Sistema</div>
+                    </div>
+                    <div class="bg-ocean-800/80 border border-ocean-700 rounded-xl p-6 text-center shadow-lg hover:border-grid-500 transition-colors">
+                        <i class="fa-solid fa-bolt text-3xl text-grid-400 mb-3 drop-shadow-[0_0_8px_rgba(0,229,255,0.5)]"></i>
+                        <div class="text-4xl font-bold text-white mb-1">-30%</div>
+                        <div class="text-sm text-gray-500">Reducción Tiempos de Espera</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- IA y Predicción Section -->
+    <section id="prediccion" class="py-16 md:py-20 bg-ocean-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl md:text-4xl font-bold text-white mb-4">Inteligencia Artificial y Predicción</h2>
+                <div class="w-24 h-1 bg-grid-500 mx-auto rounded-full mb-6 shadow-[0_0_10px_rgba(0,229,255,0.5)]"></div>
+                <p class="text-gray-400 max-w-2xl mx-auto">Nuestros algoritmos de Machine Learning aprenden de millones de datos históricos para anticipar el futuro de su logística con exactitud milimétrica.</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <!-- Dato 1 -->
+                <div class="bg-ocean-900 p-6 rounded-2xl shadow-xl border border-ocean-700 border-l-4 border-l-grid-500 hover:-translate-y-1 transition duration-300">
+                    <div class="text-grid-500 text-3xl mb-3 drop-shadow-[0_0_5px_rgba(0,229,255,0.5)]"><i class="fa-solid fa-bullseye"></i></div>
+                    <h4 class="text-3xl font-bold text-white mb-1">98.7%</h4>
+                    <div class="font-semibold text-gray-300 mb-2">Precisión en ETA</div>
+                    <p class="text-sm text-gray-500">Calculamos el Tiempo Estimado de Arribo considerando clima, corrientes y congestión portuaria en tiempo real.</p>
+                </div>
+                <!-- Dato 2 -->
+                <div class="bg-ocean-900 p-6 rounded-2xl shadow-xl border border-ocean-700 border-l-4 border-l-blue-500 hover:-translate-y-1 transition duration-300">
+                    <div class="text-blue-500 text-3xl mb-3"><i class="fa-solid fa-chart-line"></i></div>
+                    <h4 class="text-3xl font-bold text-white mb-1">-22%</h4>
+                    <div class="font-semibold text-gray-300 mb-2">Ahorro en Combustible</div>
+                    <p class="text-sm text-gray-500">Nuestras rutas predictivas evitan tormentas y optimizan la velocidad del buque para maximizar la eficiencia.</p>
+                </div>
+                <!-- Dato 3 -->
+                <div class="bg-ocean-900 p-6 rounded-2xl shadow-xl border border-ocean-700 border-l-4 border-l-indigo-500 hover:-translate-y-1 transition duration-300">
+                    <div class="text-indigo-500 text-3xl mb-3"><i class="fa-solid fa-microchip"></i></div>
+                    <h4 class="text-3xl font-bold text-white mb-1">&lt; 500ms</h4>
+                    <div class="font-semibold text-gray-300 mb-2">Latencia de Datos</div>
+                    <p class="text-sm text-gray-500">Procesamiento Edge-to-Cloud que asegura que las alertas críticas lleguen a su pantalla casi instantáneamente.</p>
+                </div>
+                <!-- Dato 4 (Curiosidad) -->
+                <div class="bg-black border border-ocean-700 p-6 rounded-2xl shadow-xl text-white hover:-translate-y-1 transition duration-300 relative overflow-hidden">
+                    <div class="absolute -right-4 -top-4 text-ocean-700 opacity-30 text-6xl"><i class="fa-solid fa-lightbulb"></i></div>
+                    <div class="relative z-10">
+                        <div class="text-grid-400 text-2xl mb-2"><i class="fa-solid fa-circle-info"></i></div>
+                        <h4 class="text-lg font-bold text-white mb-2">Dato Curioso</h4>
+                        <p class="text-sm text-gray-400">Reducir el tiempo de espera de un buque en puerto en tan solo 1 hora puede ahorrar hasta $5,000 USD y evitar la emisión masiva de CO₂. ¡La predicción exacta lo hace posible!</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Tracking Live Section -->
+    <section id="tracking" class="py-20 bg-ocean-900 relative">
+        <div class="absolute inset-0 opacity-20" style="background-image: radial-gradient(#00E5FF 1px, transparent 1px); background-size: 30px 30px;"></div>
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+            <div class="text-center mb-12">
+                <div class="inline-flex items-center px-4 py-2 rounded-full bg-ocean-800 border border-ocean-600 text-grid-400 text-sm font-semibold mb-4 shadow-[0_0_10px_rgba(0,229,255,0.2)]">
+                    <span class="blinking-dot mr-2"></span> API de rastreo integrada
+                </div>
+                <h2 class="text-3xl md:text-4xl font-bold text-white mb-4">Tracking y Visualización en Vivo</h2>
+                <div class="w-24 h-1 bg-grid-500 mx-auto rounded-full mb-6 shadow-[0_0_10px_rgba(0,229,255,0.5)]"></div>
+                <p class="text-gray-400 max-w-2xl mx-auto">Consulte la posición real del tráfico marítimo global o rastree el estado de su contenedor simulado utilizando nuestro sistema integrado.</p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <!-- Rastreador de Contenedores -->
+                <div class="bg-ocean-800 border border-ocean-700 rounded-2xl shadow-2xl p-6 lg:col-span-1 flex flex-col h-[500px]">
+                    <h3 class="text-xl font-bold text-white mb-4 flex items-center"><i class="fa-solid fa-box text-grid-500 mr-2"></i> Rastreador de Carga</h3>
+                    <form id="tracker-form" class="mb-6" onsubmit="event.preventDefault(); simulateTracking();">
+                        <label class="block text-sm font-medium text-gray-400 mb-1">Número de Contenedor o BL</label>
+                        <div class="flex">
+                            <input type="text" id="container-id" required class="flex-1 px-4 py-2 bg-ocean-900 border border-ocean-600 text-white rounded-l-lg focus:ring-2 focus:ring-grid-500 focus:border-grid-500 outline-none uppercase placeholder-gray-600 transition" placeholder="Ej. MSCU1234567" value="MSCU8934210">
+                            <button type="submit" class="bg-grid-500 hover:bg-grid-400 text-ocean-900 px-4 py-2 rounded-r-lg transition w-12 flex justify-center items-center shadow-[0_0_10px_rgba(0,229,255,0.3)]">
+                                <i class="fa-solid fa-magnifying-glass"></i>
+                            </button>
+                        </div>
+                    </form>
+                    
+                    <!-- Resultados del tracker (Ocultos por defecto) -->
+                    <div id="tracking-results" class="hidden flex-1 overflow-y-auto pr-2">
+                        <div class="bg-ocean-900 border border-ocean-700 rounded-lg p-3 mb-4 text-sm">
+                            <span class="text-gray-400">Estado:</span> <span class="font-bold text-grid-400 drop-shadow-[0_0_5px_rgba(0,229,255,0.5)]">En Tránsito (Marítimo)</span><br>
+                            <span class="text-gray-400">Origen:</span> <span class="text-white">Shanghai, CN</span><br>
+                            <span class="text-gray-400">Destino:</span> <span class="text-white">Balboa, PA</span>
+                        </div>
+                        
+                        <!-- Timeline -->
+                        <div class="relative border-l-2 border-ocean-600 ml-3 mt-4 space-y-6">
+                            <div class="relative pl-6">
+                                <div class="absolute -left-[9px] top-1 w-4 h-4 rounded-full bg-grid-500 border-4 border-ocean-800 shadow-[0_0_8px_rgba(0,229,255,0.8)]"></div>
+                                <div class="text-xs text-gray-400" id="time-1">Hoy, 08:30 AM</div>
+                                <div class="font-semibold text-white text-sm">Cruce del Canal de Panamá</div>
+                                <div class="text-xs text-gray-500">Esclusas de Miraflores</div>
+                            </div>
+                            <div class="relative pl-6">
+                                <div class="absolute -left-[9px] top-1 w-4 h-4 rounded-full bg-blue-500 border-4 border-ocean-800"></div>
+                                <div class="text-xs text-gray-400" id="time-2">Ayer, 14:15 PM</div>
+                                <div class="font-semibold text-gray-200 text-sm">Llegada a Zona de Anclaje</div>
+                                <div class="text-xs text-gray-500">Bahía de Panamá</div>
+                            </div>
+                            <div class="relative pl-6">
+                                <div class="absolute -left-[9px] top-1 w-4 h-4 rounded-full bg-ocean-600 border-4 border-ocean-800"></div>
+                                <div class="text-xs text-gray-400" id="time-3">Hace 12 días</div>
+                                <div class="font-semibold text-gray-400 text-sm">Salida de Puerto Origen</div>
+                                <div class="text-xs text-gray-600">Shanghai Port Terminal 4</div>
+                            </div>
+                            <div class="relative pl-6">
+                                <div class="absolute -left-[9px] top-1 w-4 h-4 rounded-full bg-ocean-600 border-4 border-ocean-800"></div>
+                                <div class="text-xs text-gray-400" id="time-4">Hace 14 días</div>
+                                <div class="font-semibold text-gray-400 text-sm">Contenedor Sellado y Cargado</div>
+                                <div class="text-xs text-gray-600">Instalaciones del Shipper</div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div id="tracking-empty" class="flex-1 flex flex-col items-center justify-center text-gray-500">
+                        <i class="fa-solid fa-route text-4xl mb-3 opacity-30"></i>
+                        <p class="text-sm text-center">Ingrese un código para visualizar el historial y estado de su carga.</p>
+                    </div>
+                </div>
+
+                <!-- Mapa AIS en Vivo -->
+                <div class="bg-ocean-800 rounded-2xl shadow-2xl p-2 lg:col-span-2 border border-ocean-700 h-[500px] flex flex-col relative z-0">
+                    <div class="px-4 py-2 flex justify-between items-center text-white border-b border-ocean-700 mb-2">
+                        <div class="font-semibold text-sm flex items-center">
+                            <i class="fa-solid fa-earth-americas text-grid-400 mr-2"></i> Tráfico Marítimo (Panamá / Global)
+                        </div>
+                        <div class="text-xs text-gray-500 hidden sm:block">Datos de MarineTraffic API</div>
+                    </div>
+                    <!-- El mapa está embebido con "maptype:3" que fuerza el modo oscuro de marinetraffic (si está disponible en su iframe) -->
+                    <div class="flex-1 rounded-xl overflow-hidden bg-black relative">
+                        <iframe name="marinetraffic" id="marinetraffic" width="100%" height="100%" scrolling="no" frameborder="0" src="https://www.marinetraffic.com/en/ais/embed/zoom:9/centery:8.9833/centerx:-79.5167/maptype:3/shownames:false/mmsi:0/shipid:0/fleet:/fleet_id:/vtypes:/showmenu:false/remember:false"></iframe>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Dashboard Preview Section -->
+    <section id="dashboard" class="py-20 bg-ocean-800 border-t border-ocean-700">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl md:text-4xl font-bold text-white mb-4">Plataforma Centralizada</h2>
+                <div class="w-24 h-1 bg-grid-500 mx-auto rounded-full mb-6 shadow-[0_0_10px_rgba(0,229,255,0.5)]"></div>
+                <p class="text-gray-400 max-w-2xl mx-auto">Vea y gestione todas sus operaciones desde un panel de control intuitivo. Toma de decisiones basada en datos reales.</p>
+            </div>
+
+            <!-- Dashboard Mockup UI -->
+            <div class="bg-ocean-900 rounded-2xl shadow-2xl border border-ocean-700 overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.5)]">
+                <!-- Top Bar -->
+                <div class="bg-ocean-800 border-b border-ocean-700 px-6 py-4 flex justify-between items-center">
+                    <div class="flex items-center space-x-4">
+                        <div class="font-bold text-white"><i class="fa-solid fa-chart-pie text-grid-400 mr-2"></i> OceanGrid OS</div>
+                        <div class="hidden md:flex space-x-2">
+                            <span class="px-3 py-1 bg-ocean-700 text-gray-300 border border-ocean-600 text-xs rounded-full">Mapa General</span>
+                            <span class="px-3 py-1 bg-grid-500/10 text-grid-400 border border-grid-500/30 text-xs rounded-full font-medium shadow-[0_0_10px_rgba(0,229,255,0.1)]">Terminal A (Activa)</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-3">
+                        <span class="blinking-dot"></span>
+                        <span class="text-xs text-gray-400 font-medium mr-4">Live Updates</span>
+                        <div class="w-8 h-8 bg-black text-grid-400 border border-grid-500 rounded-full flex items-center justify-center text-xs font-bold shadow-[0_0_8px_rgba(0,229,255,0.4)]">A</div>
+                    </div>
+                </div>
+                
+                <!-- Main Content Area -->
+                <div class="flex flex-col md:flex-row h-auto md:h-[500px]">
+                    <!-- Sidebar -->
+                    <div class="w-full md:w-64 bg-ocean-800 border-r border-ocean-700 p-4 space-y-4">
+                        <div class="p-3 bg-ocean-900 rounded-lg border border-ocean-700 cursor-pointer hover:border-grid-500 transition-colors">
+                            <div class="text-xs text-gray-500 mb-1">BUQUE EN APROXIMACIÓN</div>
+                            <div class="font-bold text-white">MSC Diana</div>
+                            <div class="flex justify-between mt-2 text-xs">
+                                <span class="text-grid-400">ETA: 14:30</span>
+                                <span class="text-gray-500">Muelle 4</span>
+                            </div>
+                        </div>
+                        <div class="p-3 bg-ocean-900 rounded-lg border border-ocean-700 cursor-pointer hover:border-red-500 transition-colors">
+                            <div class="text-xs text-gray-500 mb-1">CONGESTIÓN PUERTA NORTE</div>
+                            <div class="font-bold text-white">12 Camiones en cola</div>
+                            <div class="flex justify-between mt-2 text-xs">
+                                <span class="text-red-500">Demora media: 45m</span>
+                            </div>
+                        </div>
+                        <div class="p-3 bg-ocean-900 rounded-lg border border-ocean-700 cursor-pointer hover:border-grid-500 transition-colors">
+                            <div class="text-xs text-gray-500 mb-1">GRÚAS STS ACTIVAS</div>
+                            <div class="font-bold text-white">6 / 8 Operativas</div>
+                            <div class="w-full bg-ocean-700 rounded-full h-1.5 mt-2">
+                                <div class="bg-grid-500 h-1.5 rounded-full shadow-[0_0_5px_rgba(0,229,255,0.8)]" style="width: 75%"></div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Map/Main View (Simulated) -->
+                    <div class="flex-1 bg-black relative p-6 overflow-hidden">
+                        <!-- Abstract Grid Map Background (Dark Version) -->
+                        <div class="absolute inset-0 opacity-40" style="background-image: linear-gradient(#1A1A1A 1px, transparent 1px), linear-gradient(90deg, #1A1A1A 1px, transparent 1px); background-size: 40px 40px;"></div>
+                        
+                        <!-- Simulated Assets -->
+                        <div class="absolute top-1/4 left-1/4 w-8 h-8 bg-blue-600 border border-blue-400 rounded shadow-[0_0_15px_rgba(37,99,235,0.6)] flex items-center justify-center text-white text-xs cursor-pointer hover:scale-110 transition z-10 animate-bounce">
+                            <i class="fa-solid fa-ship"></i>
+                        </div>
+                        
+                        <div class="absolute top-1/2 left-2/3 w-6 h-6 bg-grid-500 rounded-full shadow-[0_0_15px_rgba(0,229,255,0.8)] flex items-center justify-center text-ocean-900 text-xs cursor-pointer hover:scale-110 transition z-10">
+                            <i class="fa-solid fa-truck"></i>
+                        </div>
+
+                        <div class="absolute bottom-1/4 left-1/2 w-6 h-6 bg-grid-500 rounded-full shadow-[0_0_15px_rgba(0,229,255,0.8)] flex items-center justify-center text-ocean-900 text-xs cursor-pointer hover:scale-110 transition z-10">
+                            <i class="fa-solid fa-truck"></i>
+                        </div>
+                        
+                        <!-- Port Terminal Graphic -->
+                        <div class="absolute right-0 top-0 h-full w-32 bg-ocean-900 border-l-4 border-ocean-700 z-0 flex flex-col items-center justify-around py-10 opacity-80">
+                            <div class="w-16 h-8 bg-ocean-700 rounded-sm"></div>
+                            <div class="w-16 h-8 bg-ocean-700 rounded-sm"></div>
+                            <div class="w-16 h-8 bg-ocean-700 rounded-sm"></div>
+                        </div>
+
+                        <!-- Info Card Overlay -->
+                        <div class="absolute bottom-6 left-6 bg-ocean-800 p-4 rounded-xl shadow-[0_10px_25px_rgba(0,0,0,0.8)] z-20 w-64 border border-ocean-600 hidden md:block">
+                            <h4 class="font-bold text-white text-sm mb-2 border-b border-ocean-700 pb-2">Rendimiento Actual</h4>
+                            <div class="flex justify-between text-xs mb-1">
+                                <span class="text-gray-400">Movimientos / Hora</span>
+                                <span class="font-bold text-white">142</span>
+                            </div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <span class="text-gray-400">Capacidad Patio</span>
+                                <span class="font-bold text-orange-400">82%</span>
+                            </div>
+                            <div class="flex justify-between text-xs">
+                                <span class="text-gray-400">Consumo Energético</span>
+                                <span class="font-bold text-grid-400">Óptimo</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Contact Section -->
+    <section id="contacto" class="py-20 bg-ocean-900">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="bg-black rounded-3xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.7)] border border-ocean-800 flex flex-col md:flex-row">
+                <!-- Left Panel -->
+                <div class="md:w-5/12 bg-ocean-900 p-10 text-white flex flex-col justify-between relative overflow-hidden border-r border-ocean-800">
+                    <div class="absolute inset-0 opacity-10" style="background-image: radial-gradient(#00E5FF 2px, transparent 2px); background-size: 20px 20px;"></div>
+                    <div class="relative z-10">
+                        <h3 class="text-2xl font-bold mb-4">Inicie su Transformación Digital</h3>
+                        <p class="text-gray-400 text-sm mb-8">
+                            Hable con un experto en logística portuaria y descubra cómo OceanGrid puede reducir sus costos operativos en semanas.
+                        </p>
+                        
+                        <div class="space-y-4 text-sm text-gray-300">
+                            <div class="flex items-center">
+                                <i class="fa-solid fa-envelope text-grid-400 w-6 drop-shadow-[0_0_5px_rgba(0,229,255,0.5)]"></i>
+                                <span>contacto@oceangrid.com</span>
+                            </div>
+                            <div class="flex items-center">
+                                <i class="fa-solid fa-phone text-grid-400 w-6 drop-shadow-[0_0_5px_rgba(0,229,255,0.5)]"></i>
+                                <span>+1 (800) 555-PORT</span>
+                            </div>
+                            <div class="flex items-center">
+                                <i class="fa-solid fa-location-dot text-grid-400 w-6 drop-shadow-[0_0_5px_rgba(0,229,255,0.5)]"></i>
+                                <span>Panamá, Ciudad de Panamá<br>Centro Logístico Global</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Form Panel -->
+                <div class="md:w-7/12 p-10 bg-ocean-800">
+                    <form id="contactForm" class="space-y-4" onsubmit="event.preventDefault(); document.getElementById('form-success').classList.remove('hidden'); this.reset();">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-400 mb-1">Nombre Completo</label>
+                            <input type="text" required class="w-full px-4 py-2 bg-ocean-900 border border-ocean-700 text-white rounded-lg focus:ring-2 focus:ring-grid-500 focus:border-grid-500 outline-none transition placeholder-gray-600" placeholder="Ej. Juan Pérez">
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-400 mb-1">Email Corporativo</label>
+                                <input type="email" required class="w-full px-4 py-2 bg-ocean-900 border border-ocean-700 text-white rounded-lg focus:ring-2 focus:ring-grid-500 focus:border-grid-500 outline-none transition placeholder-gray-600" placeholder="juan@empresa.com">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-400 mb-1">Empresa / Puerto</label>
+                                <input type="text" required class="w-full px-4 py-2 bg-ocean-900 border border-ocean-700 text-white rounded-lg focus:ring-2 focus:ring-grid-500 focus:border-grid-500 outline-none transition placeholder-gray-600" placeholder="Logística S.A.">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-400 mb-1">Área de Interés</label>
+                            <select class="w-full px-4 py-2 bg-ocean-900 border border-ocean-700 text-white rounded-lg focus:ring-2 focus:ring-grid-500 focus:border-grid-500 outline-none transition appearance-none">
+                                <option class="bg-ocean-900 text-white">Monitorización de Buques</option>
+                                <option class="bg-ocean-900 text-white">Control de Flota Terrestre (Camiones)</option>
+                                <option class="bg-ocean-900 text-white">Gestión de Terminal Portuaria</option>
+                                <option class="bg-ocean-900 text-white">Hardware y Sensores IoT</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-400 mb-1">Mensaje</label>
+                            <textarea rows="3" class="w-full px-4 py-2 bg-ocean-900 border border-ocean-700 text-white rounded-lg focus:ring-2 focus:ring-grid-500 focus:border-grid-500 outline-none transition placeholder-gray-600" placeholder="¿Cómo podemos ayudarle?"></textarea>
+                        </div>
+                        <button type="submit" class="w-full bg-grid-500 hover:bg-grid-400 text-ocean-900 font-bold py-3 rounded-lg transition duration-300 flex justify-center items-center shadow-[0_0_15px_rgba(0,229,255,0.4)]">
+                            Solicitar Información <i class="fa-solid fa-paper-plane ml-2"></i>
+                        </button>
+                        
+                        <!-- Success Message -->
+                        <div id="form-success" class="hidden mt-4 p-3 bg-green-900/30 text-green-400 border border-green-800 rounded-lg text-sm text-center">
+                            ¡Gracias! Hemos recibido su solicitud. Un especialista se pondrá en contacto pronto.
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="bg-black text-gray-500 py-12 border-t border-ocean-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-4 gap-8">
+            <div class="col-span-1 md:col-span-1">
+                <div class="flex items-center mb-4">
+                    <span class="font-bold text-xl text-white tracking-wider">Ocean<span class="text-grid-400">Grid</span></span>
+                    <!-- Mini Sonar Logo Footer -->
+                    <div class="relative w-7 h-7 ml-3 rounded-full border border-grid-400/50 flex items-center justify-center bg-black drop-shadow-[0_0_5px_rgba(0,229,255,0.5)] overflow-hidden">
+                        <div class="absolute w-3.5 h-3.5 border border-grid-400/30 rounded-full"></div>
+                        <div class="absolute inset-0 animate-spin" style="background: conic-gradient(from 0deg, transparent 75%, rgba(0, 229, 255, 0.6) 100%); animation-duration: 3s;"></div>
+                        <div class="absolute w-1 h-1 bg-grid-400 rounded-full"></div>
+                        <i class="fa-solid fa-ship text-[7px] text-white absolute top-1 right-1 z-10"></i>
+                        <i class="fa-solid fa-ship text-[5px] text-grid-400 absolute bottom-1 left-1 opacity-80 z-10"></i>
+                    </div>
+                </div>
+                <p class="text-sm">El sistema nervioso central de la logística marítima y terrestre moderna. Conectando puertos globalmente.</p>
+            </div>
+            
+            <div>
+                <h4 class="text-white font-semibold mb-4">Soluciones</h4>
+                <ul class="space-y-2 text-sm">
+                    <li><a href="#" class="hover:text-grid-400 transition">Rastreo AIS de Buques</a></li>
+                    <li><a href="#" class="hover:text-grid-400 transition">Telemetría de Camiones</a></li>
+                    <li><a href="#" class="hover:text-grid-400 transition">Gestión de Patios</a></li>
+                    <li><a href="#" class="hover:text-grid-400 transition">Sensores Ambientales IoT</a></li>
+                </ul>
+            </div>
+            
+            <div>
+                <h4 class="text-white font-semibold mb-4">Compañía</h4>
+                <ul class="space-y-2 text-sm">
+                    <li><a href="#" class="hover:text-grid-400 transition">Sobre Nosotros</a></li>
+                    <li><a href="#" class="hover:text-grid-400 transition">Casos de Éxito</a></li>
+                    <li><a href="#" class="hover:text-grid-400 transition">Portal de Soporte</a></li>
+                    <li><a href="#" class="hover:text-grid-400 transition">Contacto</a></li>
+                </ul>
+            </div>
+            
+            <div>
+                <h4 class="text-white font-semibold mb-4">Síguenos</h4>
+                <div class="flex space-x-4">
+                    <a href="#" class="w-8 h-8 rounded-full bg-ocean-800 flex items-center justify-center hover:bg-grid-500 hover:text-ocean-900 hover:shadow-[0_0_10px_rgba(0,229,255,0.8)] transition"><i class="fa-brands fa-linkedin-in"></i></a>
+                    <a href="#" class="w-8 h-8 rounded-full bg-ocean-800 flex items-center justify-center hover:bg-grid-500 hover:text-ocean-900 hover:shadow-[0_0_10px_rgba(0,229,255,0.8)] transition"><i class="fa-brands fa-twitter"></i></a>
+                </div>
+                <div class="mt-6 text-xs text-gray-600">
+                    &copy; 2026 OceanGrid Technologies. <br>Todos los derechos reservados.<br>
+                    <span class="text-grid-400 font-semibold mt-2 inline-block text-sm drop-shadow-[0_0_3px_rgba(0,229,255,0.4)]">Mileydis Sermeño</span>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Scripts for Interactivity -->
+    <script>
+        // Mobile Menu Toggle
+        const btn = document.getElementById('mobile-menu-btn');
+        const menu = document.getElementById('mobile-menu');
+
+        btn.addEventListener('click', () => {
+            menu.classList.toggle('hidden');
+        });
+
+        // Close mobile menu on link click
+        menu.querySelectorAll('a').forEach(link => {
+            link.addEventListener('click', () => {
+                menu.classList.add('hidden');
+            });
+        });
+
+        // Sticky Navbar effect
+        window.addEventListener('scroll', () => {
+            const nav = document.getElementById('navbar');
+            if (window.scrollY > 10) {
+                nav.classList.add('shadow-[0_4px_30px_rgba(0,0,0,0.5)]');
+                nav.classList.remove('bg-ocean-900/90');
+                nav.classList.add('bg-black/80', 'backdrop-blur-lg');
+            } else {
+                nav.classList.remove('shadow-[0_4px_30px_rgba(0,0,0,0.5)]', 'bg-black/80', 'backdrop-blur-lg');
+                nav.classList.add('bg-ocean-900/90');
+            }
+        });
+
+        // Simulate Real-Time Counters (Hero Section)
+        function updateCounters() {
+            const shipElem = document.getElementById('hero-ships');
+            const truckElem = document.getElementById('hero-trucks');
+            
+            if(shipElem && truckElem) {
+                let ships = parseInt(shipElem.innerText.replace(/,/g, ''));
+                let trucks = parseInt(truckElem.innerText.replace(/,/g, ''));
+                
+                // Randomly increment or decrement slightly to simulate live tracking
+                if(Math.random() > 0.5) ships += Math.floor(Math.random() * 3);
+                else ships -= Math.floor(Math.random() * 2);
+
+                if(Math.random() > 0.5) trucks += Math.floor(Math.random() * 5);
+                else trucks -= Math.floor(Math.random() * 3);
+
+                // Formatting
+                shipElem.innerText = ships;
+                truckElem.innerText = trucks.toLocaleString();
+            }
+        }
+        
+        // Simulador de Rastreador de Contenedores
+        function simulateTracking() {
+            const btn = document.querySelector('#tracker-form button');
+            const emptyState = document.getElementById('tracking-empty');
+            const resultsState = document.getElementById('tracking-results');
+            const input = document.getElementById('container-id');
+            
+            if(!input.value) return;
+
+            // Animación de carga
+            btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>';
+            emptyState.classList.add('hidden');
+            resultsState.classList.add('hidden');
+
+            setTimeout(() => {
+                // Generar fechas dinámicas para mayor realismo
+                const now = new Date();
+                document.getElementById('time-1').innerText = `Hoy, ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')} hrs`;
+                
+                btn.innerHTML = '<i class="fa-solid fa-magnifying-glass"></i>';
+                resultsState.classList.remove('hidden');
+                
+            }, 800); // delay simulado de 800ms
+        }
+        
+        // Update every 3 seconds
+        setInterval(updateCounters, 3000);
+
+        // --- Sistema de Ondas de Agua (Ripples) y Objetivos Sonar ---
+        function createRipple(x, y) {
+            // 1. Crear la onda
+            const ripple = document.createElement('div');
+            ripple.classList.add('water-ripple');
+            ripple.style.left = `${x}px`;
+            ripple.style.top = `${y}px`;
+            document.body.appendChild(ripple);
+
+            // 2. Generar "objetivos" revelados por el sonar
+            // Cantidad aleatoria de objetivos (entre 1 y 3 por clic)
+            const numTargets = Math.floor(Math.random() * 3) + 1; 
+            const maxRadius = 90; // Radio máximo al que llega la onda (180px ancho / 2)
+
+            for (let i = 0; i < numTargets; i++) {
+                // Posición aleatoria alrededor del clic
+                const angle = Math.random() * Math.PI * 2;
+                const distance = 20 + Math.random() * (maxRadius - 30); 
+                
+                const targetX = x + Math.cos(angle) * distance;
+                const targetY = y + Math.sin(angle) * distance;
+                
+                const target = document.createElement('div');
+                target.classList.add('sonar-target');
+                target.style.left = `${targetX}px`;
+                target.style.top = `${targetY}px`;
+                
+                // Calcular el retraso para que aparezca justo cuando la onda pasa por encima
+                // (aprox. 400ms es el tiempo visual de expansión inicial de la curva bezier)
+                const delay = (distance / maxRadius) * 400; 
+                
+                // Aplicar animación con el retraso dinámico
+                target.style.animation = `target-reveal 2.5s cubic-bezier(0.1, 0.8, 0.3, 1) ${delay}ms forwards`;
+                
+                document.body.appendChild(target);
+                
+                // Limpiar del DOM el objetivo
+                setTimeout(() => {
+                    target.remove();
+                }, delay + 2500);
+            }
+
+            // Eliminar la onda del DOM después de la animación para no consumir memoria
+            setTimeout(() => {
+                ripple.remove();
+            }, 1200);
+        }
+
+        // 1. Ondas al hacer clic
+        document.addEventListener('mousedown', (e) => {
+            createRipple(e.clientX, e.clientY);
+        });
+
+        // 2. Ondas al hacer scroll (Optimizadas para no saturar la pantalla)
+        let scrollTimeout;
+        let lastScrollY = window.scrollY;
+
+        window.addEventListener('scroll', () => {
+            if (!scrollTimeout) {
+                scrollTimeout = setTimeout(() => {
+                    const currentScrollY = window.scrollY;
+                    // Solo genera onda si el desplazamiento es notable (> 50px)
+                    if (Math.abs(currentScrollY - lastScrollY) > 50) {
+                        // Generar en una posición aleatoria visible dentro de la pantalla
+                        const randomX = Math.random() * window.innerWidth;
+                        const randomY = Math.random() * window.innerHeight;
+                        createRipple(randomX, randomY);
+                        lastScrollY = currentScrollY;
+                    }
+                    scrollTimeout = null;
+                }, 150); // Frecuencia de aparición al scrollear
+            }
+        });
+
+    </script>
+</body>
+</html>
